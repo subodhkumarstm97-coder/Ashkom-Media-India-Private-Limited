@@ -171,13 +171,22 @@ input[type=color] { height: 44px; padding: 2px; }
     <div class="card">
       <h3>Send Warning</h3>
       <label class="item"><input type="checkbox" id="warnAll"> Select All Users</label>
-      <div id="warnUsers"></div>
+      <div id="warnUsers" style="max-height:220px;overflow:auto;border:1px solid #ddd;border-radius:8px;padding:6px;margin:6px 0"></div>
       <textarea id="warnText" placeholder="Warning message"></textarea>
       <label>Message text colour</label><input id="warnColor" type="color" value="#ffffff">
       <label>Background colour</label><input id="warnBg" type="color" value="#c62828">
       <div id="warnPrev" class="warn" style="background:#c62828;color:#ffffff">Preview: your warning message</div>
       <button id="btnWarn" class="primary">Send Warning</button>
       <p id="warnMsg" class="msg"></p>
+    </div>
+    <div class="card">
+      <h3>App Theme (for all users)</h3>
+      <label>Main colour (header, buttons, headings)</label><input id="thPrimary" type="color" value="#0f4761">
+      <label>Background colour</label><input id="thBg" type="color" value="#eef3f7">
+      <label>Font (all users)</label><select id="thFont"></select>
+      <button id="btnTheme" class="primary">Apply Theme to All Users</button>
+      <button id="btnThemeReset" class="danger">Reset to Default</button>
+      <p id="themeMsg" class="msg"></p>
     </div>
     <div class="card"><h3>Leave Requests</h3><div id="adminLeaves"></div></div>
     <div class="card"><h3>Feedback</h3><div id="adminFb"></div></div>
@@ -284,6 +293,7 @@ function getPos() {
 // ---------- Warnings shown to user on Home page ----------
 const col = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#c62828";
 async function loadWarnings() {
+  loadTheme();
   if (!me || !profile || profile.role === "admin") return;
   try {
     const s = await getDocs(query(collection(db, "warnings"), where("toUid", "==", me.uid)));
@@ -298,6 +308,27 @@ $("warnBox").onclick = async e => {
   await updateDoc(doc(db, "warnings", b.dataset.w), { dismissed: true });
   loadWarnings();
 };
+ 
+// ---------- Theme (set by Admin, applied for all users) ----------
+const colx = (c, d) => /^#[0-9a-f]{6}$/i.test(c) ? c : d;
+const FONTS = ["Arial", "Verdana", "Tahoma", "Trebuchet MS", "Georgia", "Times New Roman", "Courier New", "Segoe UI", "Poppins", "Roboto", "Open Sans"];
+const GF = ["Poppins", "Roboto", "Open Sans"];
+function applyTheme(t) {
+  if (!t) return;
+  const p = colx(t.primary, "#0f4761"), b = colx(t.bg, "#eef3f7"), f = FONTS.includes(t.font) ? t.font : "Arial";
+  let st = $("themeStyle");
+  if (!st) { st = document.createElement("style"); st.setAttribute("id", "themeStyle"); document.head.appendChild(st); }
+  st.textContent = "body{background:" + b + "}header,.primary,.tab.active,th{background:" + p + "}h2,h3,.clock,.link{color:" + p + "}#bottomNav button.active{color:" + p + ";border-top-color:" + p + "}*{font-family:'" + f + "',Arial,sans-serif}";
+  if (GF.includes(f) && !document.querySelector("link[data-gf='" + f + "']")) { const l = document.createElement("link"); l.rel = "stylesheet"; l.setAttribute("data-gf", f); l.href = "https://fonts.googleapis.com/css2?family=" + f.replace(/ /g, "+") + "&display=swap"; document.head.appendChild(l); }
+  const m = document.querySelector("meta[name=theme-color]"); if (m) m.setAttribute("content", p);
+}
+try { applyTheme(JSON.parse(localStorage.getItem("theme"))); } catch (e) { }
+async function loadTheme() {
+  try {
+    const s = await getDoc(doc(db, "settings", "theme"));
+    if (s.exists()) { localStorage.setItem("theme", JSON.stringify({ primary: s.data().primary, bg: s.data().bg, font: s.data().font })); applyTheme(s.data()); }
+  } catch (e) { }
+}
  
 function downloadExcel(rows, name) {
   if (!rows.length) { alert("No data to download"); return; }
@@ -519,7 +550,7 @@ $("btnFb").onclick = async () => {
 let adminRows = [];
 function initAdmin() {
   $("adminDate").value = todayStr(); $("allTo").value = todayStr(); $("allFrom").value = todayStr().slice(0, 8) + "01";
-  loadAdminAttendance(); loadAdminLeaves(); loadAdminFeedback(); loadAdminUsers();
+  loadAdminAttendance(); loadAdminLeaves(); loadAdminFeedback(); loadAdminUsers(); initTheme();
 }
 async function loadAdminAttendance() {
   const s = await getDocs(query(collection(db, "attendance"), where("date", "==", $("adminDate").value)));
@@ -544,14 +575,14 @@ function userBtns(u) {
   return (st === "frozen" ? b("active", "primary", "Unfreeze") : b("frozen", "primary", "Freeze")) + b("removed", "danger", "Remove");
 }
 async function loadAdminUsers() {
-  const s = await getDocs(collection(db, "users"));
+  let s; try { s = await getDocs(collection(db, "users")); } catch (e) { $("adminUsers").textContent = "Users load nahi hue: " + e.message + " (Firestore Rules me isAdmin() update kare)"; $("warnUsers").textContent = $("adminUsers").textContent; return; }
   usersCache = s.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.role !== "admin").sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   $("adminUsers").innerHTML = usersCache.length ? usersCache.map(u =>
     "<div class='item'><b>" + esc(u.name) + "</b> (" + esc(u.empId || "-") + ")<br>" + esc(u.email) + " | <b>" + (u.status || "active") + "</b><br>" + userBtns(u) + "</div>"
   ).join("") : "No users.";
   $("warnUsers").innerHTML = usersCache.filter(u => u.status !== "removed").map(u =>
-    "<label class='item'><input type='checkbox' class='wchk' value='" + u.uid + "'>" + esc(u.name) + " (" + esc(u.empId || "-") + ")</label>"
-  ).join("");
+    "<label class='item'><input type='checkbox' class='wchk' value='" + u.uid + "'>" + esc(u.name) + " (" + esc(u.empId || "-") + ") - " + esc(u.email) + "</label>"
+  ).join("") || "No users found.";
   $("warnAll").checked = false;
 }
 $("adminUsers").onclick = async e => {
@@ -580,6 +611,28 @@ $("btnWarn").onclick = async () => {
     $("warnText").value = ""; updPrev();
   } catch (e) { msg("warnMsg", e.message); }
 };
+ 
+// ---------- Admin: theme ----------
+async function initTheme() {
+  await loadTheme();
+  try {
+    const s = await getDoc(doc(db, "settings", "theme"));
+    if (s.exists()) { $("thPrimary").value = colx(s.data().primary, "#0f4761"); $("thBg").value = colx(s.data().bg, "#eef3f7"); $("thFont").value = FONTS.includes(s.data().font) ? s.data().font : "Arial"; }
+  } catch (e) { }
+}
+$("thFont").innerHTML = FONTS.map(f => "<option>" + f + "</option>").join("");
+$("thPrimary").oninput = () => applyTheme(curTheme()); $("thBg").oninput = () => applyTheme(curTheme()); $("thFont").onchange = () => applyTheme(curTheme());
+function curTheme() { return { primary: $("thPrimary").value, bg: $("thBg").value, font: $("thFont").value }; }
+async function saveTheme(t) {
+  try {
+    await setDoc(doc(db, "settings", "theme"), { primary: t.primary, bg: t.bg, font: t.font, updatedAt: serverTimestamp() });
+    localStorage.setItem("theme", JSON.stringify(t));
+    applyTheme(t);
+    msg("themeMsg", "Theme saved. All users will see it automatically.", true);
+  } catch (e) { msg("themeMsg", e.message); }
+}
+$("btnTheme").onclick = () => saveTheme(curTheme());
+$("btnThemeReset").onclick = () => { $("thPrimary").value = "#0f4761"; $("thBg").value = "#eef3f7"; $("thFont").value = "Arial"; saveTheme(curTheme()); };
  
 async function loadAdminLeaves() {
   const s = await getDocs(collection(db, "leaves"));
