@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0F4761">
+<title>Ashkom Attendance</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+body { background: #eef3f7; color: #222; padding-bottom: 70px; }
+.hide { display: none !important; }
+.screen { min-height: 100vh; }
+header { background: #0F4761; color: #fff; padding: 16px; font-size: 18px; font-weight: bold; text-align: center; }
+.page { padding: 12px; }
+.card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+.card.center { text-align: center; }
+#authScreen { display: flex; align-items: center; justify-content: center; padding: 16px; }
+#authScreen .card { width: 100%; max-width: 380px; }
+h2 { color: #0F4761; text-align: center; font-size: 18px; }
+h3 { color: #0F4761; margin-bottom: 10px; }
+.sub { color: #666; font-size: 13px; text-align: center; margin: 4px 0 10px; }
+input, select, textarea { width: 100%; padding: 12px; margin: 6px 0; border: 1px solid #bbb; border-radius: 8px; font-size: 15px; }
+textarea { min-height: 80px; }
+label { font-size: 13px; color: #555; }
+button { width: 100%; padding: 12px; margin: 6px 0; border: 0; border-radius: 8px; font-size: 16px; cursor: pointer; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+.primary { background: #0F4761; color: #fff; }
+.danger { background: #c62828; color: #fff; }
+.link { background: none; color: #0F4761; font-size: 14px; }
+.big { padding: 18px; font-size: 20px; }
+.tabs { display: flex; gap: 6px; margin: 12px 0; }
+.tab { background: #e0e7ec; color: #333; }
+.tab.active { background: #0F4761; color: #fff; }
+.clock { font-size: 40px; font-weight: bold; color: #0F4761; margin-top: 8px; }
+.status { font-size: 16px; margin: 12px 0; font-weight: bold; }
+.msg { font-size: 13px; color: #c62828; text-align: center; margin-top: 8px; }
+.msg.ok { color: #2e7d32; }
+.tablewrap { overflow-x: auto; margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th, td { border: 1px solid #ccc; padding: 6px; white-space: nowrap; text-align: left; }
+th { background: #0F4761; color: #fff; }
+.item { border-bottom: 1px solid #eee; padding: 8px 0; font-size: 14px; }
+.item button { width: auto; padding: 6px 12px; font-size: 13px; margin-right: 6px; }
+#bottomNav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid #ccc; }
+#bottomNav button { flex: 1; margin: 0; border-radius: 0; background: #fff; color: #555; font-size: 13px; padding: 14px 0; }
+#bottomNav button.active { color: #0F4761; font-weight: bold; border-top: 3px solid #0F4761; }
+</style>
+</head>
+<body>
+ 
+<!-- LOGIN SCREEN -->
+<div id="authScreen" class="screen">
+  <div class="card">
+    <h2>Ashkom Media India Private Limited</h2>
+    <p class="sub">Attendance Tracker</p>
+    <div class="tabs">
+      <button id="tabUser" class="tab active">User Login</button>
+      <button id="tabAdmin" class="tab">Admin Login</button>
+    </div>
+    <input id="fullName" class="hide" placeholder="Full Name">
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button id="btnLogin" class="primary">Login</button>
+    <button id="btnSignup" class="link">New user? Sign Up</button>
+    <button id="btnForgot" class="link">Forgot Password?</button>
+    <p id="authMsg" class="msg"></p>
+  </div>
+</div>
+ 
+<!-- USER APP -->
+<div id="userApp" class="screen hide">
+  <header><span id="hdrName">Welcome</span></header>
+ 
+  <section id="page1" class="page">
+    <div class="card center">
+      <div id="clock" class="clock"></div>
+      <div id="dateTxt" class="sub"></div>
+      <div id="statusTxt" class="status"></div>
+      <button id="btnIn" class="primary big">Log-In</button>
+      <button id="btnOut" class="danger big">Log-Out</button>
+      <p id="locTxt" class="sub"></p>
+      <p id="homeMsg" class="msg"></p>
+    </div>
+  </section>
+ 
+  <section id="page2" class="page hide">
+    <div class="card">
+      <h3>Apply Leave / LOP / Weekly Off / Comp-Off</h3>
+      <select id="leaveType">
+        <option>Leave</option><option>LOP</option><option>Weekly Off</option>
+        <option>Comp-Off</option><option>Other</option>
+      </select>
+      <label>From</label><input id="leaveFrom" type="date">
+      <label>To</label><input id="leaveTo" type="date">
+      <textarea id="leaveReason" placeholder="Reason"></textarea>
+      <button id="btnLeave" class="primary">Submit Request</button>
+      <p id="leaveMsg" class="msg"></p>
+    </div>
+    <div class="card"><h3>My Requests</h3><div id="leaveList"></div></div>
+  </section>
+ 
+  <section id="page3" class="page hide">
+    <div class="card">
+      <h3>Daily Attendance</h3>
+      <input id="reportMonth" type="month">
+      <button id="btnDownload" class="primary">Download Excel</button>
+      <div class="tablewrap"><table id="reportTable"></table></div>
+    </div>
+  </section>
+ 
+  <section id="page4" class="page hide">
+    <div class="card">
+      <h3>Profile Settings</h3>
+      <input id="pName" placeholder="Full Name">
+      <input id="pPhone" placeholder="Mobile Number">
+      <input id="pEmpId" placeholder="Employee ID">
+      <button id="btnProfile" class="primary">Save Profile</button>
+    </div>
+    <div class="card">
+      <h3>Language</h3>
+      <select id="langSel"><option value="en">English</option><option value="hi">हिन्दी</option></select>
+    </div>
+    <div class="card">
+      <h3>Change Password</h3>
+      <input id="oldPass" type="password" placeholder="Current Password">
+      <input id="newPass" type="password" placeholder="New Password (min 6 characters)">
+      <button id="btnPass" class="primary">Change Password</button>
+    </div>
+    <div class="card">
+      <h3>Feedback for Organization</h3>
+      <textarea id="fbText" placeholder="Write your feedback"></textarea>
+      <button id="btnFb" class="primary">Send Feedback</button>
+    </div>
+    <div class="card"><button id="btnSignOut1" class="danger">Sign Out</button><p id="setMsg" class="msg"></p></div>
+  </section>
+ 
+  <nav id="bottomNav">
+    <button data-p="page1" class="active">Home</button>
+    <button data-p="page2">Leave</button>
+    <button data-p="page3">Report</button>
+    <button data-p="page4">Settings</button>
+  </nav>
+</div>
+ 
+<!-- ADMIN APP -->
+<div id="adminApp" class="screen hide">
+  <header><span>Admin Panel - Ashkom Media</span></header>
+  <section class="page">
+    <div class="card">
+      <h3>Attendance (by date)</h3>
+      <input id="adminDate" type="date">
+      <button id="btnAdminDl" class="primary">Download Excel</button>
+      <div class="tablewrap"><table id="adminTable"></table></div>
+    </div>
+    <div class="card"><h3>Leave Requests</h3><div id="adminLeaves"></div></div>
+    <div class="card"><h3>Feedback</h3><div id="adminFb"></div></div>
+    <div class="card"><button id="btnSignOut2" class="danger">Sign Out</button></div>
+  </section>
+</div>
+ 
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
+  onAuthStateChanged, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, getDocs, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+ 
+// >>>>> Yahan apni Firebase values paste kare (Firebase Console -> Project settings -> Your apps) <<<<<
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
+};
+ 
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+ 
+let mode = "user", isSignup = false, me = null, profile = null, checking = false;
+let lang = localStorage.getItem("lang") || "en";
+ 
+// ---------- Language ----------
+const TXT = {
+  en: { home: "Home", leave: "Leave", report: "Report", settings: "Settings", login: "Log-In", logout: "Log-Out",
+        notIn: "Not logged in today", loggedIn: "Logged in at ", done: "Day completed. Logged out at ", welcome: "Welcome, " },
+  hi: { home: "होम", leave: "छुट्टी", report: "रिपोर्ट", settings: "सेटिंग्स", login: "लॉग-इन", logout: "लॉग-आउट",
+        notIn: "आज लॉग-इन नहीं किया", loggedIn: "लॉग-इन समय: ", done: "आज का दिन पूरा। लॉग-आउट समय: ", welcome: "स्वागत है, " }
+};
+const t = k => TXT[lang][k];
+function applyLang() {
+  const nav = document.querySelectorAll("#bottomNav button");
+  ["home", "leave", "report", "settings"].forEach((k, i) => nav[i].textContent = t(k));
+  $("btnIn").textContent = t("login");
+  $("btnOut").textContent = t("logout");
+  $("langSel").value = lang;
+  if (profile) $("hdrName").textContent = t("welcome") + profile.name;
+}
+ 
+// ---------- Helpers ----------
+const pad = n => String(n).padStart(2, "0");
+const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+const fmtTime = ts => ts ? ts.toDate().toLocaleTimeString("en-IN") : "";
+const mapUrl = (la, ln) => la == null ? "" : "https://maps.google.com/?q=" + la + "," + ln;
+const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function show(el) { ["authScreen", "userApp", "adminApp"].forEach(i => $(i).classList.add("hide")); $(el).classList.remove("hide"); }
+function msg(id, text, ok) { $(id).textContent = text; $(id).className = "msg" + (ok ? " ok" : ""); }
+function getPos() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error("GPS not supported on this device"));
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+      () => rej(new Error("Location permission is required. Please turn ON GPS and allow location.")),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+}
+function downloadExcel(rows, name) {
+  if (!rows.length) { alert("No data to download"); return; }
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Attendance");
+  XLSX.writeFile(wb, name + ".xlsx");
+}
+ 
+// ---------- Login screen ----------
+$("tabUser").onclick = () => { mode = "user"; $("tabUser").classList.add("active"); $("tabAdmin").classList.remove("active"); };
+$("tabAdmin").onclick = () => { mode = "admin"; $("tabAdmin").classList.add("active"); $("tabUser").classList.remove("active"); };
+$("btnSignup").onclick = () => {
+  isSignup = !isSignup;
+  $("fullName").classList.toggle("hide", !isSignup);
+  $("btnLogin").textContent = isSignup ? "Create Account" : "Login";
+  $("btnSignup").textContent = isSignup ? "Already have an account? Login" : "New user? Sign Up";
+};
+$("btnForgot").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!email) return msg("authMsg", "Enter your email first, then tap Forgot Password.");
+  try { await sendPasswordResetEmail(auth, email); msg("authMsg", "Password reset link sent to your email.", true); }
+  catch (e) { msg("authMsg", e.message); }
+};
+$("btnLogin").onclick = async () => {
+  const email = $("email").value.trim(), pass = $("password").value;
+  if (!email || !pass) return msg("authMsg", "Enter email and password.");
+  checking = true;
+  try {
+    if (isSignup) {
+      const name = $("fullName").value.trim();
+      if (!name) { checking = false; return msg("authMsg", "Enter your full name."); }
+      const c = await createUserWithEmailAndPassword(auth, email, pass);
+      await setDoc(doc(db, "users", c.user.uid), { name, email, phone: "", empId: "", role: "user", createdAt: serverTimestamp() });
+    } else {
+      await signInWithEmailAndPassword(auth, email, pass);
+    }
+    await loadProfile();
+    if (mode === "admin" && profile.role !== "admin") { await signOut(auth); checking = false; return msg("authMsg", "This account is not an Admin."); }
+    if (mode === "user" && profile.role === "admin") { await signOut(auth); checking = false; return msg("authMsg", "Admin account: please use the Admin Login tab."); }
+    checking = false; route();
+  } catch (e) { checking = false; msg("authMsg", e.message.replace("Firebase: ", "")); }
+};
+async function loadProfile() {
+  me = auth.currentUser;
+  const s = await getDoc(doc(db, "users", me.uid));
+  profile = s.exists() ? s.data() : { name: me.email, email: me.email, role: "user" };
+}
+onAuthStateChanged(auth, async u => {
+  if (checking) return;
+  if (!u) { show("authScreen"); return; }
+  await loadProfile(); route();
+});
+function route() {
+  msg("authMsg", "");
+  if (profile.role === "admin") { show("adminApp"); initAdmin(); } else { show("userApp"); initUser(); }
+}
+async function doSignOut() { await signOut(auth); me = null; profile = null; show("authScreen"); }
+$("btnSignOut1").onclick = doSignOut;
+$("btnSignOut2").onclick = doSignOut;
+ 
+// ---------- USER APP ----------
+let clockTimer = null;
+function initUser() {
+  applyLang();
+  $("pName").value = profile.name || "";
+  $("pPhone").value = profile.phone || "";
+  $("pEmpId").value = profile.empId || "";
+  $("reportMonth").value = todayStr().slice(0, 7);
+  clearInterval(clockTimer);
+  clockTimer = setInterval(() => {
+    const d = new Date();
+    $("clock").textContent = d.toLocaleTimeString("en-IN");
+    $("dateTxt").textContent = d.toDateString();
+  }, 1000);
+  showPage("page1");
+  refreshToday();
+}
+document.querySelectorAll("#bottomNav button").forEach(b => b.onclick = () => showPage(b.dataset.p));
+function showPage(id) {
+  ["page1", "page2", "page3", "page4"].forEach(p => $(p).classList.toggle("hide", p !== id));
+  document.querySelectorAll("#bottomNav button").forEach(b => b.classList.toggle("active", b.dataset.p === id));
+  if (id === "page2") loadMyLeaves();
+  if (id === "page3") loadReport();
+}
+ 
+// ----- Page 1: Log-In / Log-Out with GPS -----
+const todayRef = () => doc(db, "attendance", me.uid + "_" + todayStr());
+async function refreshToday() {
+  const s = await getDoc(todayRef());
+  const d = s.exists() ? s.data() : null;
+  $("btnIn").disabled = !!d;
+  $("btnOut").disabled = !d || !!d.logoutAt;
+  if (!d) $("statusTxt").textContent = t("notIn");
+  else if (!d.logoutAt) $("statusTxt").textContent = t("loggedIn") + fmtTime(d.loginAt);
+  else $("statusTxt").textContent = t("done") + fmtTime(d.logoutAt);
+}
+$("btnIn").onclick = async () => {
+  msg("homeMsg", "Getting GPS location...", true);
+  $("btnIn").disabled = true;
+  try {
+    const exists = await getDoc(todayRef());
+    if (exists.exists()) { msg("homeMsg", "You have already logged in today."); return refreshToday(); }
+    const p = await getPos();
+    await setDoc(todayRef(), {
+      uid: me.uid, name: profile.name, empId: profile.empId || "", date: todayStr(),
+      loginAt: serverTimestamp(), loginLat: p.lat, loginLng: p.lng, loginAcc: p.acc
+    });
+    msg("homeMsg", "Log-In successful.", true);
+    $("locTxt").textContent = "Location: " + p.lat.toFixed(5) + ", " + p.lng.toFixed(5);
+  } catch (e) { msg("homeMsg", e.message); }
+  const keep = $("locTxt").textContent; await refreshToday(); $("locTxt").textContent = keep;
+};
+$("btnOut").onclick = async () => {
+  msg("homeMsg", "Getting GPS location...", true);
+  $("btnOut").disabled = true;
+  try {
+    const s = await getDoc(todayRef());
+    if (!s.exists()) { msg("homeMsg", "Please Log-In first."); return refreshToday(); }
+    if (s.data().logoutAt) { msg("homeMsg", "You have already logged out today."); return refreshToday(); }
+    const p = await getPos();
+    await updateDoc(todayRef(), { logoutAt: serverTimestamp(), logoutLat: p.lat, logoutLng: p.lng, logoutAcc: p.acc });
+    msg("homeMsg", "Log-Out successful.", true);
+    $("locTxt").textContent = "Location: " + p.lat.toFixed(5) + ", " + p.lng.toFixed(5);
+  } catch (e) { msg("homeMsg", e.message); }
+  const keep = $("locTxt").textContent; await refreshToday(); $("locTxt").textContent = keep;
+};
+ 
+// ----- Page 2: Leave / LOP / Weekly Off / Comp-Off -----
+$("btnLeave").onclick = async () => {
+  const from = $("leaveFrom").value, to = $("leaveTo").value || $("leaveFrom").value;
+  if (!from) return msg("leaveMsg", "Select From date.");
+  if (to < from) return msg("leaveMsg", "To date cannot be before From date.");
+  try {
+    await addDoc(collection(db, "leaves"), {
+      uid: me.uid, name: profile.name, type: $("leaveType").value, from, to,
+      reason: $("leaveReason").value.trim(), status: "Pending", createdAt: serverTimestamp()
+    });
+    msg("leaveMsg", "Request submitted.", true);
+    $("leaveReason").value = "";
+    loadMyLeaves();
+  } catch (e) { msg("leaveMsg", e.message); }
+};
+async function loadMyLeaves() {
+  const s = await getDocs(query(collection(db, "leaves"), where("uid", "==", me.uid)));
+  const arr = s.docs.map(d => d.data()).sort((a, b) => b.from.localeCompare(a.from));
+  $("leaveList").innerHTML = arr.length ? arr.map(l =>
+    "<div class='item'><b>" + esc(l.type) + "</b> | " + l.from + " to " + l.to + " | <b>" + esc(l.status) + "</b><br>" + esc(l.reason) + "</div>"
+  ).join("") : "No requests yet.";
+}
+ 
+// ----- Page 3: Daily attendance + Excel -----
+function toRow(d) {
+  const hrs = d.loginAt && d.logoutAt ? ((d.logoutAt.toMillis() - d.loginAt.toMillis()) / 3600000).toFixed(2) : "";
+  return {
+    "Date": d.date, "Name": d.name, "Employee ID": d.empId || "",
+    "Log-In Time": fmtTime(d.loginAt), "Log-In Location": mapUrl(d.loginLat, d.loginLng),
+    "Log-Out Time": fmtTime(d.logoutAt), "Log-Out Location": mapUrl(d.logoutLat, d.logoutLng),
+    "Hours Worked": hrs
+  };
+}
+function drawTable(el, rows) {
+  if (!rows.length) { el.innerHTML = "<tr><td>No records found</td></tr>"; return; }
+  const keys = Object.keys(rows[0]);
+  el.innerHTML = "<tr>" + keys.map(k => "<th>" + k + "</th>").join("") + "</tr>" +
+    rows.map(r => "<tr>" + keys.map(k => {
+      const v = String(r[k]);
+      return "<td>" + (v.startsWith("https://maps") ? "<a href='" + v + "' target='_blank'>Map</a>" : esc(v)) + "</td>";
+    }).join("") + "</tr>").join("");
+}
+let reportRows = [];
+async function loadReport() {
+  const m = $("reportMonth").value;
+  const s = await getDocs(query(collection(db, "attendance"), where("uid", "==", me.uid)));
+  reportRows = s.docs.map(d => d.data()).filter(d => d.date.startsWith(m))
+    .sort((a, b) => a.date.localeCompare(b.date)).map(toRow);
+  drawTable($("reportTable"), reportRows);
+}
+$("reportMonth").onchange = loadReport;
+$("btnDownload").onclick = () => downloadExcel(reportRows, "Attendance_" + $("reportMonth").value);
+ 
+// ----- Page 4: Settings -----
+$("btnProfile").onclick = async () => {
+  try {
+    const data = { name: $("pName").value.trim(), phone: $("pPhone").value.trim(), empId: $("pEmpId").value.trim() };
+    await updateDoc(doc(db, "users", me.uid), data);
+    Object.assign(profile, data); applyLang(); msg("setMsg", "Profile saved.", true);
+  } catch (e) { msg("setMsg", e.message); }
+};
+$("langSel").onchange = () => { lang = $("langSel").value; localStorage.setItem("lang", lang); applyLang(); refreshToday(); };
+$("btnPass").onclick = async () => {
+  const np = $("newPass").value;
+  if (np.length < 6) return msg("setMsg", "New password must be at least 6 characters.");
+  try {
+    const cred = EmailAuthProvider.credential(me.email, $("oldPass").value);
+    await reauthenticateWithCredential(me, cred);
+    await updatePassword(me, np);
+    $("oldPass").value = ""; $("newPass").value = "";
+    msg("setMsg", "Password changed successfully.", true);
+  } catch (e) { msg("setMsg", e.message.replace("Firebase: ", "")); }
+};
+$("btnFb").onclick = async () => {
+  const text = $("fbText").value.trim();
+  if (!text) return msg("setMsg", "Please write your feedback.");
+  try {
+    await addDoc(collection(db, "feedback"), { uid: me.uid, name: profile.name, text, createdAt: serverTimestamp() });
+    $("fbText").value = ""; msg("setMsg", "Thank you! Feedback sent to Ashkom Media India Pvt Ltd.", true);
+  } catch (e) { msg("setMsg", e.message); }
+};
+ 
+// ---------- ADMIN APP ----------
+let adminRows = [];
+function initAdmin() {
+  $("adminDate").value = todayStr();
+  loadAdminAttendance(); loadAdminLeaves(); loadAdminFeedback();
+}
+async function loadAdminAttendance() {
+  const s = await getDocs(query(collection(db, "attendance"), where("date", "==", $("adminDate").value)));
+  adminRows = s.docs.map(d => d.data()).sort((a, b) => a.name.localeCompare(b.name)).map(toRow);
+  drawTable($("adminTable"), adminRows);
+}
+$("adminDate").onchange = loadAdminAttendance;
+$("btnAdminDl").onclick = () => downloadExcel(adminRows, "Ashkom_Attendance_" + $("adminDate").value);
+async function loadAdminLeaves() {
+  const s = await getDocs(collection(db, "leaves"));
+  const arr = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.from.localeCompare(a.from));
+  $("adminLeaves").innerHTML = arr.length ? arr.map(l =>
+    "<div class='item'><b>" + esc(l.name) + "</b> | " + esc(l.type) + " | " + l.from + " to " + l.to +
+    " | <b>" + esc(l.status) + "</b><br>" + esc(l.reason) + "<br>" +
+    (l.status === "Pending"
+      ? "<button class='primary' data-id='" + l.id + "' data-s='Approved'>Approve</button>" +
+        "<button class='danger' data-id='" + l.id + "' data-s='Rejected'>Reject</button>" : "") + "</div>"
+  ).join("") : "No leave requests.";
+}
+$("adminLeaves").onclick = async e => {
+  const b = e.target.closest("button[data-id]");
+  if (!b) return;
+  await updateDoc(doc(db, "leaves", b.dataset.id), { status: b.dataset.s });
+  loadAdminLeaves();
+};
+async function loadAdminFeedback() {
+  const s = await getDocs(collection(db, "feedback"));
+  const arr = s.docs.map(d => d.data());
+  $("adminFb").innerHTML = arr.length ? arr.map(f =>
+    "<div class='item'><b>" + esc(f.name) + "</b><br>" + esc(f.text) + "</div>").join("") : "No feedback yet.";
+}
+</script>
+</body>
+</html>
