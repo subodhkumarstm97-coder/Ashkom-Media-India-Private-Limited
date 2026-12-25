@@ -216,6 +216,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const ADMIN_UIDS = ["2D7tPKzo9iOVDDbP8xcVgawY3b03"];
 const $ = id => document.getElementById(id);
  
 let mode = "user", isSignup = false, me = null, profile = null, checking = false;
@@ -344,6 +345,7 @@ async function loadProfile() {
   me = auth.currentUser;
   const s = await getDoc(doc(db, "users", me.uid));
   profile = s.exists() ? s.data() : { name: me.email, email: me.email, role: "user" };
+  if (ADMIN_UIDS.includes(me.uid)) profile.role = "admin";
 }
 onAuthStateChanged(auth, async u => {
   if (checking) return;
