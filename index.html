@@ -45,6 +45,12 @@ th { background: #0F4761; color: #fff; }
 #bottomNav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid #ccc; }
 #bottomNav button { flex: 1; margin: 0; border-radius: 0; background: #fff; color: #555; font-size: 13px; padding: 14px 0; }
 #bottomNav button.active { color: #0F4761; font-weight: bold; border-top: 3px solid #0F4761; }
+.modal { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 99; padding: 20px; }
+.modal .box { background: #fff; border-radius: 12px; padding: 20px; max-width: 340px; text-align: center; }
+.warn { border-radius: 10px; padding: 12px; margin-bottom: 10px; text-align: left; font-size: 15px; }
+.warn button { width: auto; padding: 6px 12px; font-size: 13px; margin-top: 8px; }
+input[type=checkbox] { width: auto; margin: 0 8px 0 0; }
+input[type=color] { height: 44px; padding: 2px; }
 </style>
 </head>
 <body>
@@ -74,11 +80,13 @@ th { background: #0F4761; color: #fff; }
  
   <section id="page1" class="page">
     <div class="card center">
+      <div id="warnBox"></div>
       <div id="clock" class="clock"></div>
       <div id="dateTxt" class="sub"></div>
       <div id="statusTxt" class="status"></div>
       <button id="btnIn" class="primary big">Log-In</button>
       <button id="btnOut" class="danger big">Log-Out</button>
+      <p id="gpsTxt" class="sub"></p>
       <p id="locTxt" class="sub"></p>
       <p id="homeMsg" class="msg"></p>
     </div>
@@ -153,10 +161,36 @@ th { background: #0F4761; color: #fff; }
       <button id="btnAdminDl" class="primary">Download Excel</button>
       <div class="tablewrap"><table id="adminTable"></table></div>
     </div>
+    <div class="card">
+      <h3>All Users Attendance (Excel)</h3>
+      <label>From</label><input id="allFrom" type="date">
+      <label>To</label><input id="allTo" type="date">
+      <button id="btnAllDl" class="primary">Download All Users Excel</button>
+    </div>
+    <div class="card"><h3>Users (Freeze / Remove)</h3><div id="adminUsers"></div></div>
+    <div class="card">
+      <h3>Send Warning</h3>
+      <label class="item"><input type="checkbox" id="warnAll"> Select All Users</label>
+      <div id="warnUsers"></div>
+      <textarea id="warnText" placeholder="Warning message"></textarea>
+      <label>Message text colour</label><input id="warnColor" type="color" value="#ffffff">
+      <label>Background colour</label><input id="warnBg" type="color" value="#c62828">
+      <div id="warnPrev" class="warn" style="background:#c62828;color:#ffffff">Preview: your warning message</div>
+      <button id="btnWarn" class="primary">Send Warning</button>
+      <p id="warnMsg" class="msg"></p>
+    </div>
     <div class="card"><h3>Leave Requests</h3><div id="adminLeaves"></div></div>
     <div class="card"><h3>Feedback</h3><div id="adminFb"></div></div>
     <div class="card"><button id="btnSignOut2" class="danger">Sign Out</button></div>
   </section>
+</div>
+ 
+<div id="gpsModal" class="modal hide">
+  <div class="box">
+    <h3>GPS is OFF</h3>
+    <p>Location (GPS) not found. Please turn ON GPS / Location in your phone, allow location permission, then try again.</p>
+    <button id="gpsOk" class="primary">OK, I turned ON GPS</button>
+  </div>
 </div>
  
 <script type="module">
@@ -212,15 +246,58 @@ const mapUrl = (la, ln) => la == null ? "" : "https://maps.google.com/?q=" + la 
 const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function show(el) { ["authScreen", "userApp", "adminApp"].forEach(i => $(i).classList.add("hide")); $(el).classList.remove("hide"); }
 function msg(id, text, ok) { $(id).textContent = text; $(id).className = "msg" + (ok ? " ok" : ""); }
+// ---------- GPS (auto refresh every 10 sec, must be fresh within 2 min) ----------
+let lastPos = null, gpsTimer = null, warnTimer = null;
+function updGps() {
+  const el = $("gpsTxt"); if (!el) return;
+  const age = lastPos ? Math.round((Date.now() - lastPos.ts) / 1000) : null;
+  if (lastPos && age <= 120) { el.textContent = "GPS ON: " + lastPos.lat.toFixed(5) + ", " + lastPos.lng.toFixed(5) + " (updated " + age + "s ago)"; el.style.color = "#2e7d32"; }
+  else { el.textContent = "GPS OFF / location not available. Please turn ON GPS."; el.style.color = "#c62828"; }
+}
+function gpsTick() {
+  if (!navigator.geolocation) { updGps(); return; }
+  navigator.geolocation.getCurrentPosition(
+    p => { lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, ts: Date.now() }; updGps(); },
+    () => { updGps(); },
+    { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
+}
+function startGps() {
+  lastPos = null; gpsTick(); clearInterval(gpsTimer); gpsTimer = setInterval(gpsTick, 10000);
+  loadWarnings(); clearInterval(warnTimer); warnTimer = setInterval(loadWarnings, 30000);
+}
+function stopGps() { clearInterval(gpsTimer); clearInterval(warnTimer); }
+function showGpsPopup() { $("gpsModal").classList.remove("hide"); }
+$("gpsOk").onclick = () => { $("gpsModal").classList.add("hide"); gpsTick(); };
 function getPos() {
   return new Promise((res, rej) => {
-    if (!navigator.geolocation) return rej(new Error("GPS not supported on this device"));
+    const fresh = () => lastPos && (Date.now() - lastPos.ts) <= 120000;
+    const fail = () => { if (fresh()) return res(lastPos); showGpsPopup(); rej(new Error("GPS is OFF. Please turn ON GPS to Log-In / Log-Out.")); };
+    if (!navigator.geolocation) return fail();
     navigator.geolocation.getCurrentPosition(
-      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
-      () => rej(new Error("Location permission is required. Please turn ON GPS and allow location.")),
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+      p => { lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, ts: Date.now() }; updGps(); res(lastPos); },
+      fail,
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 });
   });
 }
+ 
+// ---------- Warnings shown to user on Home page ----------
+const col = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#c62828";
+async function loadWarnings() {
+  if (!me || !profile || profile.role === "admin") return;
+  try {
+    const s = await getDocs(query(collection(db, "warnings"), where("toUid", "==", me.uid)));
+    const arr = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(w => !w.dismissed)
+      .sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+    $("warnBox").innerHTML = arr.map(w =>
+      "<div class='warn' style='background:" + col(w.bg) + ";color:" + col(w.color) + "'><b>&#9888; Warning from Admin</b><br>" + esc(w.text) + "<br><button data-w='" + w.id + "'>OK, understood</button></div>").join("");
+  } catch (e) { }
+}
+$("warnBox").onclick = async e => {
+  const b = e.target.closest("button[data-w]"); if (!b) return;
+  await updateDoc(doc(db, "warnings", b.dataset.w), { dismissed: true });
+  loadWarnings();
+};
+ 
 function downloadExcel(rows, name) {
   if (!rows.length) { alert("No data to download"); return; }
   const ws = XLSX.utils.json_to_sheet(rows);
@@ -275,9 +352,14 @@ onAuthStateChanged(auth, async u => {
 });
 function route() {
   msg("authMsg", "");
+  if (profile.status === "frozen" || profile.status === "removed") {
+    const st = profile.status; stopGps(); signOut(auth); me = null; profile = null; show("authScreen");
+    msg("authMsg", st === "frozen" ? "Your account is frozen by Admin. Please contact Admin." : "Your account has been removed by Admin.");
+    return;
+  }
   if (profile.role === "admin") { show("adminApp"); initAdmin(); } else { show("userApp"); initUser(); }
 }
-async function doSignOut() { await signOut(auth); me = null; profile = null; show("authScreen"); }
+async function doSignOut() { stopGps(); await signOut(auth); me = null; profile = null; show("authScreen"); }
 $("btnSignOut1").onclick = doSignOut;
 $("btnSignOut2").onclick = doSignOut;
  
@@ -285,6 +367,7 @@ $("btnSignOut2").onclick = doSignOut;
 let clockTimer = null;
 function initUser() {
   applyLang();
+  startGps();
   $("pName").value = profile.name || "";
   $("pPhone").value = profile.phone || "";
   $("pEmpId").value = profile.empId || "";
@@ -433,8 +516,8 @@ $("btnFb").onclick = async () => {
 // ---------- ADMIN APP ----------
 let adminRows = [];
 function initAdmin() {
-  $("adminDate").value = todayStr();
-  loadAdminAttendance(); loadAdminLeaves(); loadAdminFeedback();
+  $("adminDate").value = todayStr(); $("allTo").value = todayStr(); $("allFrom").value = todayStr().slice(0, 8) + "01";
+  loadAdminAttendance(); loadAdminLeaves(); loadAdminFeedback(); loadAdminUsers();
 }
 async function loadAdminAttendance() {
   const s = await getDocs(query(collection(db, "attendance"), where("date", "==", $("adminDate").value)));
@@ -443,6 +526,59 @@ async function loadAdminAttendance() {
 }
 $("adminDate").onchange = loadAdminAttendance;
 $("btnAdminDl").onclick = () => downloadExcel(adminRows, "Ashkom_Attendance_" + $("adminDate").value);
+// ---------- Admin: all users Excel, freeze/remove users, send warnings ----------
+let usersCache = [];
+$("btnAllDl").onclick = async () => {
+  const f = $("allFrom").value, t2 = $("allTo").value;
+  if (!f || !t2) return alert("Select From and To date.");
+  const s = await getDocs(query(collection(db, "attendance"), where("date", ">=", f), where("date", "<=", t2)));
+  const rows = s.docs.map(d => d.data()).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)).map(toRow);
+  downloadExcel(rows, "Ashkom_All_Users_Attendance_" + f + "_to_" + t2);
+};
+function userBtns(u) {
+  const st = u.status || "active";
+  const b = (a, cls, label) => "<button class='" + cls + "' data-u='" + u.uid + "' data-a='" + a + "'>" + label + "</button>";
+  if (st === "removed") return b("active", "primary", "Restore");
+  return (st === "frozen" ? b("active", "primary", "Unfreeze") : b("frozen", "primary", "Freeze")) + b("removed", "danger", "Remove");
+}
+async function loadAdminUsers() {
+  const s = await getDocs(collection(db, "users"));
+  usersCache = s.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.role !== "admin").sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  $("adminUsers").innerHTML = usersCache.length ? usersCache.map(u =>
+    "<div class='item'><b>" + esc(u.name) + "</b> (" + esc(u.empId || "-") + ")<br>" + esc(u.email) + " | <b>" + (u.status || "active") + "</b><br>" + userBtns(u) + "</div>"
+  ).join("") : "No users.";
+  $("warnUsers").innerHTML = usersCache.filter(u => u.status !== "removed").map(u =>
+    "<label class='item'><input type='checkbox' class='wchk' value='" + u.uid + "'>" + esc(u.name) + " (" + esc(u.empId || "-") + ")</label>"
+  ).join("");
+  $("warnAll").checked = false;
+}
+$("adminUsers").onclick = async e => {
+  const b = e.target.closest("button[data-u]"); if (!b) return;
+  if (b.dataset.a === "removed" && !confirm("Remove this user? They will not be able to login.")) return;
+  await updateDoc(doc(db, "users", b.dataset.u), { status: b.dataset.a });
+  loadAdminUsers();
+};
+$("warnAll").onchange = () => document.querySelectorAll(".wchk").forEach(c => c.checked = $("warnAll").checked);
+function updPrev() {
+  const p = $("warnPrev"); p.style.color = $("warnColor").value; p.style.background = $("warnBg").value;
+  p.textContent = $("warnText").value.trim() || "Preview: your warning message";
+}
+$("warnColor").oninput = updPrev; $("warnBg").oninput = updPrev; $("warnText").oninput = updPrev;
+$("btnWarn").onclick = async () => {
+  const text = $("warnText").value.trim();
+  const ids = [...document.querySelectorAll(".wchk:checked")].map(c => c.value);
+  if (!ids.length) return msg("warnMsg", "Select at least one user.");
+  if (!text) return msg("warnMsg", "Write the warning message.");
+  try {
+    for (const uid of ids) {
+      const u = usersCache.find(x => x.uid === uid);
+      await addDoc(collection(db, "warnings"), { toUid: uid, toName: u ? u.name : "", text, color: $("warnColor").value, bg: $("warnBg").value, dismissed: false, createdAt: serverTimestamp() });
+    }
+    msg("warnMsg", "Warning sent to " + ids.length + " user(s).", true);
+    $("warnText").value = ""; updPrev();
+  } catch (e) { msg("warnMsg", e.message); }
+};
+ 
 async function loadAdminLeaves() {
   const s = await getDocs(collection(db, "leaves"));
   const arr = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.from.localeCompare(a.from));
@@ -469,3 +605,4 @@ async function loadAdminFeedback() {
 </script>
 </body>
 </html>
+
