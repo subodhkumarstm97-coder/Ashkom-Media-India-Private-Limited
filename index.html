@@ -257,36 +257,55 @@ const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g,
 function show(el) { ["authScreen", "userApp", "adminApp"].forEach(i => $(i).classList.add("hide")); $(el).classList.remove("hide"); }
 function msg(id, text, ok) { $(id).textContent = text; $(id).className = "msg" + (ok ? " ok" : ""); }
 // ---------- GPS (auto refresh every 10 sec, must be fresh within 2 min) ----------
-let lastPos = null, gpsTimer = null, warnTimer = null;
+let lastPos = null, gpsTimer = null, warnTimer = null, gpsErr = "", lastPop = 0, gpsBusy = false;
 function updGps() {
   const el = $("gpsTxt"); if (!el) return;
   const age = lastPos ? Math.round((Date.now() - lastPos.ts) / 1000) : null;
   if (lastPos && age <= 120) { el.textContent = "GPS ON: " + lastPos.lat.toFixed(5) + ", " + lastPos.lng.toFixed(5) + " (updated " + age + "s ago)"; el.style.color = "#2e7d32"; }
-  else { el.textContent = "GPS OFF / location not available. Please turn ON GPS."; el.style.color = "#c62828"; }
+  else { el.textContent = "GPS OFF: " + (gpsErr || "waiting for location..."); el.style.color = "#c62828"; }
+}
+function geoOnce(hi, ok, bad) {
+  navigator.geolocation.getCurrentPosition(
+    p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, ts: Date.now() }),
+    bad, { enableHighAccuracy: hi, timeout: 15000, maximumAge: hi ? 0 : 30000 });
+}
+function getFix(ok, bad) {
+  if (!navigator.geolocation) return bad({ code: 0 });
+  geoOnce(true, ok, e => { if (e.code === 1) return bad(e); geoOnce(false, ok, bad); });
+}
+function gpsReason(e) {
+  if (!window.isSecureContext) return "Open the app with the https:// link (GitHub Pages link) - GPS does not work on http or file.";
+  if (!e || e.code === 0) return "This browser does not support GPS.";
+  if (e.code === 1) return "Location permission is BLOCKED. Allow Location for this site in browser settings and turn ON phone Location.";
+  if (e.code === 2) return "GPS signal not available. Turn ON Location/GPS and try near a window or outside.";
+  return "GPS timed out. Turn ON Location and try again.";
 }
 function gpsTick() {
-  if (!navigator.geolocation) { updGps(); return; }
-  navigator.geolocation.getCurrentPosition(
-    p => { lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, ts: Date.now() }; updGps(); },
-    () => { updGps(); },
-    { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
+  if (gpsBusy) return;
+  gpsBusy = true;
+  getFix(
+    p => { gpsBusy = false; lastPos = p; gpsErr = ""; updGps(); },
+    e => {
+      gpsBusy = false; gpsErr = gpsReason(e); updGps();
+      const fresh = lastPos && (Date.now() - lastPos.ts) <= 120000;
+      if (!fresh && !$("userApp").classList.contains("hide") && Date.now() - lastPop > 60000) { lastPop = Date.now(); showGpsPopup(); }
+    });
 }
 function startGps() {
   lastPos = null; gpsTick(); clearInterval(gpsTimer); gpsTimer = setInterval(gpsTick, 10000);
   loadWarnings(); clearInterval(warnTimer); warnTimer = setInterval(loadWarnings, 30000);
 }
 function stopGps() { clearInterval(gpsTimer); clearInterval(warnTimer); }
-function showGpsPopup() { $("gpsModal").classList.remove("hide"); }
+function showGpsPopup() { const p = $("gpsModal").querySelector("p"); if (p) p.textContent = gpsErr || "Location (GPS) not found. Please turn ON GPS / Location in your phone, allow location permission, then try again."; $("gpsModal").classList.remove("hide"); }
 $("gpsOk").onclick = () => { $("gpsModal").classList.add("hide"); gpsTick(); };
 function getPos() {
   return new Promise((res, rej) => {
     const fresh = () => lastPos && (Date.now() - lastPos.ts) <= 120000;
-    const fail = () => { if (fresh()) return res(lastPos); showGpsPopup(); rej(new Error("GPS is OFF. Please turn ON GPS to Log-In / Log-Out.")); };
-    if (!navigator.geolocation) return fail();
-    navigator.geolocation.getCurrentPosition(
-      p => { lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, ts: Date.now() }; updGps(); res(lastPos); },
-      fail,
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 });
+    getFix(p => { lastPos = p; gpsErr = ""; updGps(); res(p); }, e => {
+      gpsErr = gpsReason(e); updGps();
+      if (fresh()) return res(lastPos);
+      showGpsPopup(); rej(new Error("GPS is OFF. " + gpsErr));
+    });
   });
 }
  
